@@ -12,6 +12,7 @@ import (
 
 var ErrResourceLimit = errors.New("export resource limit reached")
 var ErrExportRejected = errors.New("export item rejected")
+var ErrPreviewIncomplete = errors.New("preview is incomplete")
 
 type ResourceTracker struct {
 	mu        sync.Mutex
@@ -231,6 +232,9 @@ func NewPreviewCache() *PreviewCache {
 }
 
 func (c *PreviewCache) Put(key string, preview *model.Preview) error {
+	if preview == nil || !preview.Complete {
+		return ErrPreviewIncomplete
+	}
 	copy := *preview
 	c.mu.Lock()
 	c.items[key] = &copy
@@ -243,6 +247,12 @@ func (c *PreviewCache) Get(key string) (*model.Preview, bool) {
 	defer c.mu.Unlock()
 	preview, ok := c.items[key]
 	if !ok {
+		return nil, false
+	}
+	// Defensive guard: never serve an incomplete preview, so a half-built
+	// entry (e.g. from a failed body decode) cannot poison subsequent reads.
+	if !preview.Complete {
+		delete(c.items, key)
 		return nil, false
 	}
 	copy := *preview

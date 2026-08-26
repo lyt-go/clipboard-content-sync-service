@@ -160,7 +160,10 @@ func NewPreviewService(cache *store.PreviewCache) *PreviewService {
 func (s *PreviewService) Build(key, title, body string, panicAfterTitle bool) (preview *model.Preview, err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			_ = s.cache.Put(key, preview)
+			// A failed build must not publish any preview: the partial
+			// (title-only) preview is discarded so subsequent reads of this
+			// key don't crash again.
+			preview = nil
 			err = fmt.Errorf("preview build failed: %v", recovered)
 		}
 	}()
