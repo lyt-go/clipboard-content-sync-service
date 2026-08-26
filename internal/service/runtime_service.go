@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sync"
 
@@ -244,15 +243,13 @@ func NewFinalizeSyncService(plan *store.CommitPlan, publisher *store.EventPublis
 
 func (s *FinalizeSyncService) Finalize(device string) error {
 	tx := s.plan.Begin()
+	// 先提交：只有提交成功后才能累加成功数、发布成功事件并写审计，
+	// 否则失败时外部会收到本不该出现的成功事件、审计记成成功且成功计数虚增。
+	if err := tx.Commit(); err != nil {
+		return err
+	}
 	event := "sync-succeeded:" + device
 	s.publisher.Publish(event)
 	s.audit.Append(event)
-	if err := tx.Commit(); err != nil {
-		rollbackErr := tx.Rollback()
-		if rollbackErr != nil {
-			return errors.Join(err, rollbackErr)
-		}
-		return err
-	}
 	return nil
 }

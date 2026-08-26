@@ -367,7 +367,7 @@ func (tx *FinalTx) Commit() error {
 		err := tx.plan.failures[0]
 		tx.plan.failures = tx.plan.failures[1:]
 		if err != nil {
-			tx.plan.commits++
+			// 提交失败：成功提交计数不应累加。
 			return err
 		}
 	}
