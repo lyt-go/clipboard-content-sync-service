@@ -267,10 +267,16 @@ func (s *EntryIndex) Replace(id string, tags []string) {
 	s.mu.Unlock()
 }
 
+// Snapshot 返回索引的深拷贝快照；后续对索引的 Replace 不会影响已取到的快照，
+// 进行中的统计因此固定在取快照那一刻的内容上。
 func (s *EntryIndex) Snapshot() map[string][]string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.entries
+	out := make(map[string][]string, len(s.entries))
+	for id, tags := range s.entries {
+		out[id] = append([]string(nil), tags...)
+	}
+	return out
 }
 
 type DeliveryAdapter struct {

@@ -181,22 +181,22 @@ func (s *PreviewService) Get(key string) (*model.Preview, bool) {
 }
 
 type TagCountService struct {
-	index    *store.EntryIndex
-	snapshot map[string][]string
+	index *store.EntryIndex
 }
 
 func NewTagCountService(index *store.EntryIndex) *TagCountService {
 	return &TagCountService{index: index}
 }
 
+// CountAfter 在启动信号发出前取一份当前索引的快照，统计结果固定在该快照上；
+// 一次统计期间索引的改动不会渗入进行中的统计。每次调用都重新取最新快照，
+// 不会沿用历史快照。
 func (s *TagCountService) CountAfter(started chan<- struct{}, release <-chan struct{}) map[string]int {
-	if s.snapshot == nil {
-		s.snapshot = s.index.Snapshot()
-	}
+	snapshot := s.index.Snapshot()
 	close(started)
 	<-release
 	counts := make(map[string]int)
-	for _, tags := range s.snapshot {
+	for _, tags := range snapshot {
 		for _, tag := range tags {
 			counts[tag]++
 		}
