@@ -62,6 +62,11 @@ func (s *RetrySyncService) Push(ctx context.Context, device string) error {
 		if last == nil {
 			return nil
 		}
+		// 设备明确拒绝剪贴内容：永久性失败，立即返回，不重试也不产生已提交记录。
+		if model.IsRejectedSyncError(last) {
+			return last
+		}
+		// 非临时错误不可重试，保留原始错误类型返回。
 		if !model.IsTemporarySyncError(last) {
 			return last
 		}
@@ -218,9 +223,19 @@ func (s *DeliveryService) Deliver() error {
 		tx.Stage()
 		last = s.adapter.Send()
 		if last != nil {
-			_ = tx.Commit()
+			// 失败尝试不得落账：回滚而非提交，避免一次成功推送留下多条已提交记录。
+			_ = tx.Rollback()
+			// 设备明确拒绝剪贴内容属于永久性失败：立即终止，既不重试也不提交。
+			if model.IsRejectedSyncError(last) {
+				return last
+			}
+			// 非临时错误同样不可重试，直接返回并保留可识别的错误类型。
+			if !model.IsTemporarySyncError(last) {
+				return last
+			}
 			continue
 		}
+		// 成功只提交一次：临时失败在此前已全部回滚。
 		if err := tx.Commit(); err != nil {
 			return err
 		}

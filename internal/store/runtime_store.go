@@ -88,16 +88,27 @@ type RemoteSyncClient struct {
 	calls    int
 	delay    time.Duration
 	failures int
+	reject   bool
 }
 
 func NewRemoteSyncClient(delay time.Duration, failures int) *RemoteSyncClient {
 	return &RemoteSyncClient{delay: delay, failures: failures}
 }
 
+// WithRejection 配置该设备会明确拒绝剪贴内容（永久性失败），
+// 用于驱动拒绝分支：拒绝不得重试或提交。
+func (c *RemoteSyncClient) WithRejection(reject bool) *RemoteSyncClient {
+	c.mu.Lock()
+	c.reject = reject
+	c.mu.Unlock()
+	return c
+}
+
 func (c *RemoteSyncClient) Push(ctx context.Context, device string) error {
 	c.mu.Lock()
 	c.calls++
 	call := c.calls
+	reject := c.reject
 	c.mu.Unlock()
 	timer := time.NewTimer(c.delay)
 	defer timer.Stop()
@@ -105,6 +116,10 @@ func (c *RemoteSyncClient) Push(ctx context.Context, device string) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-timer.C:
+	}
+	// 设备明确拒绝剪贴内容：返回可识别的拒绝错误，调用方据此终止而非重试。
+	if reject {
+		return &model.RejectedSyncError{Message: "device rejected clipboard content"}
 	}
 	if call <= c.failures {
 		return &model.TemporarySyncError{Message: "remote device is busy"}
@@ -299,7 +314,8 @@ func (a *DeliveryAdapter) Send() error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("sync request failed: %v", err)
+	// 用 %w 保留错误链，使调用方能够通过 errors.As/Is 识别拒绝与临时失败类型。
+	return fmt.Errorf("sync request failed: %w", err)
 }
 
 func (a *DeliveryAdapter) Calls() int {
@@ -311,6 +327,10 @@ func (a *DeliveryAdapter) Calls() int {
 type DeliveryLedger struct {
 	mu      sync.Mutex
 	records int
+}
+
+func NewDeliveryLedger() *DeliveryLedger {
+	return &DeliveryLedger{}
 }
 
 type DeliveryTx struct {
